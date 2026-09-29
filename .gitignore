@@ -1,0 +1,17 @@
+data/*.fastq.gz
+ref/*.fa
+ref/*.fa.fai
+ref/*.dict
+ref/*.amb
+ref/*.ann
+ref/*.bwt
+ref/*.pac
+ref/*.sa
+ref/clinvar.vcf.gz*
+results/NA12878_sorted.bam*
+results/NA12878_dedup.bam*
+results/NA12878_raw.vcf.gz*
+results/NA12878_filtered.vcf.gz*
+results/dup_metrics.txt
+__pycache__/
+*.pyc
