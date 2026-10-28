@@ -1,7 +1,5 @@
 # Exome Variant Calling and Clinical Interpretation: NA12878
 
-> 🇹🇷 **Türkçe özet:** Halka açık NA12878 (GIAB/HG001) egzom verisiyle uçtan uca varyant analizi (BWA-MEM → GATK4 → bcftools) yapılmış, BRCA1, BRCA2 ve EGFR genlerindeki varyantlar ClinVar ile yorumlanmıştır. BRCA1/2 varyantlarının tamamının benign çıkması NA12878'in bilinen profiliyle uyumludur.
-
 ![GATK4](https://img.shields.io/badge/GATK-4-blue) ![BWA](https://img.shields.io/badge/aligner-BWA--MEM-lightgrey) ![ClinVar](https://img.shields.io/badge/annotation-ClinVar-green)
 
 ## Objective
