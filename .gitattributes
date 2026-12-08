@@ -1,0 +1,4 @@
+* text=auto eol=lf
+
+# Keep generated reports (FastQC HTML etc.) out of GitHub's language statistics
+results/** linguist-generated

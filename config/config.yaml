@@ -1,0 +1,35 @@
+# Configuration for the NA12878 exome variant-calling workflow.
+# Edit paths to match where you downloaded the data.
+
+sample: NA12878
+
+fastq:
+  r1: data/NIST7035_TAAGGCGA_L001_R1_001.fastq.gz
+  r2: data/NIST7035_TAAGGCGA_L001_R2_001.fastq.gz
+
+# Read group written into the BAM (required by GATK)
+read_group:
+  id: NIST7035_L001
+  library: NIST7035
+  platform: ILLUMINA
+
+reference: ref/Homo_sapiens.GRCh38.dna.primary_assembly.fa
+clinvar: ref/clinvar.vcf.gz          # GRCh38 ClinVar VCF + .tbi index
+
+# Optional: exome capture BED (GRCh38). Leave empty to call genome-wide,
+# as in the original interactive run.
+capture_bed: ""
+
+# Gene regions on GRCh38. Contig names must match the reference:
+# Ensembl FASTA and ClinVar use "17", UCSC-style references use "chr17".
+regions:
+  BRCA1: "17:43044295-43125483"
+  BRCA2: "13:32315474-32400266"
+  EGFR: "7:55019017-55211628"
+
+threads: 8
+
+# Optional benchmarking against the GIAB HG001 truth set (rule `benchmark`)
+giab:
+  truth_vcf: ref/HG001_GRCh38_benchmark.vcf.gz
+  truth_bed: ref/HG001_GRCh38_benchmark.bed
