@@ -101,10 +101,10 @@ varyant-analizi-na12878/
 
 - Only one library/lane (NIST7035, L001) was used; merging other GIAB lanes would increase depth.
 - Single-sample calling; no joint genotyping.
-- Calling was not restricted to the exome capture BED, and only a QUAL filter was applied. GATK's recommended hard filters (QD, FS, MQ, SOR, MQRankSum, ReadPosRankSum) or VQSR would give a cleaner call set.
+- In the original interactive run, calling was not restricted to the exome capture BED and only a QUAL filter was applied. The Snakemake workflow adds GATK's recommended hard filters (QD, FS, MQ, SOR, MQRankSum, ReadPosRankSum) and optional capture-BED restriction; VQSR was not used.
 - Calls were not benchmarked against the GIAB high-confidence truth set (e.g. with hap.py); this would quantify precision and recall.
 - Variants absent from ClinVar were not interpreted; structural variants were not called (SNVs and small indels only).
-- Commands were run interactively; they are not yet collected into a script.
+- The reported results come from the original interactive run; they have not yet been regenerated with the Snakemake workflow.
 - Learning/portfolio project; not for clinical diagnosis or decisions.
 
 ## Author
