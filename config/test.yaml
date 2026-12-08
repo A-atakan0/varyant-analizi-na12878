@@ -1,0 +1,26 @@
+sample: NA12878
+
+fastq:
+  r1: test/reads_1.fq.gz
+  r2: test/reads_2.fq.gz
+
+read_group:
+  id: NIST7035_L001
+  library: NIST7035
+  platform: ILLUMINA
+
+reference: test/reference.fa
+clinvar: test/clinvar.vcf.gz
+
+capture_bed: ""
+
+regions:
+  BRCA1: "17:1000-40000"
+  BRCA2: "13:1000-40000"
+  EGFR: "7:1000-40000"
+
+threads: 2
+
+giab:
+  truth_vcf: test/truth.vcf.gz
+  truth_bed: test/truth.bed

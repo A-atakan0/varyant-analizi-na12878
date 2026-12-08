@@ -1,0 +1,239 @@
+# Germline exome variant calling on GIAB NA12878
+# FASTQ -> FastQC -> BWA-MEM -> sort -> MarkDuplicates -> HaplotypeCaller
+#       -> GATK hard filters -> gene regions -> ClinVar annotation
+#
+# Run:        snakemake --cores 8
+# Benchmark:  snakemake benchmark --cores 8 --use-conda
+
+configfile: "config/config.yaml"
+
+SAMPLE = config["sample"]
+REF = config["reference"]
+GENES = list(config["regions"].keys())
+THREADS = config["threads"]
+CAPTURE = config.get("capture_bed", "")
+INTERVALS = f"-L {CAPTURE} -ip 100" if CAPTURE else ""
+OUT = "results/workflow"
+
+
+rule all:
+    input:
+        expand(f"{OUT}/qc/{{read}}_fastqc.html", read=["R1", "R2"]),
+        f"{OUT}/bam/{SAMPLE}.flagstat.txt",
+        expand(f"{OUT}/clinvar/{{gene}}_annotated.vcf.gz", gene=GENES),
+
+
+# ---------- Quality control ----------
+rule fastqc:
+    input:
+        lambda wc: config["fastq"][wc.read.lower()],
+    output:
+        html=f"{OUT}/qc/{{read}}_fastqc.html",
+        zip=f"{OUT}/qc/{{read}}_fastqc.zip",
+    params:
+        tmp=f"{OUT}/qc/tmp_{{read}}",
+    log:
+        f"{OUT}/logs/fastqc_{{read}}.log",
+    shell:
+        """
+        mkdir -p {params.tmp}
+        fastqc -o {params.tmp} {input} > {log} 2>&1
+        mv {params.tmp}/*_fastqc.html {output.html}
+        mv {params.tmp}/*_fastqc.zip {output.zip}
+        rm -r {params.tmp}
+        """
+
+
+# ---------- Reference preparation ----------
+rule bwa_index:
+    input:
+        REF,
+    output:
+        multiext(REF, ".amb", ".ann", ".bwt", ".pac", ".sa"),
+    log:
+        "ref/bwa_index.log",
+    shell:
+        "bwa index {input} > {log} 2>&1"
+
+
+rule faidx:
+    input:
+        REF,
+    output:
+        REF + ".fai",
+    shell:
+        "samtools faidx {input}"
+
+
+rule seq_dict:
+    input:
+        REF,
+    output:
+        REF.rsplit(".", 1)[0] + ".dict",
+    shell:
+        "gatk CreateSequenceDictionary -R {input} -O {output}"
+
+
+# ---------- Alignment ----------
+rule bwa_mem:
+    input:
+        r1=config["fastq"]["r1"],
+        r2=config["fastq"]["r2"],
+        idx=rules.bwa_index.output,
+    output:
+        temp(f"{OUT}/bam/{SAMPLE}.sorted.bam"),
+    params:
+        rg=r"@RG\tID:{id}\tSM:{sm}\tLB:{lb}\tPL:{pl}".format(
+            id=config["read_group"]["id"],
+            sm=SAMPLE,
+            lb=config["read_group"]["library"],
+            pl=config["read_group"]["platform"],
+        ),
+    threads: THREADS
+    log:
+        f"{OUT}/logs/bwa_mem.log",
+    shell:
+        """
+        bwa mem -t {threads} -R '{params.rg}' {REF} {input.r1} {input.r2} 2> {log} \
+          | samtools sort -@ {threads} -o {output} -
+        """
+
+
+rule mark_duplicates:
+    input:
+        f"{OUT}/bam/{SAMPLE}.sorted.bam",
+    output:
+        bam=f"{OUT}/bam/{SAMPLE}.dedup.bam",
+        metrics=f"{OUT}/bam/{SAMPLE}.dup_metrics.txt",
+    log:
+        f"{OUT}/logs/markduplicates.log",
+    shell:
+        """
+        gatk MarkDuplicates -I {input} -O {output.bam} -M {output.metrics} > {log} 2>&1
+        samtools index {output.bam}
+        """
+
+
+rule flagstat:
+    input:
+        f"{OUT}/bam/{SAMPLE}.dedup.bam",
+    output:
+        f"{OUT}/bam/{SAMPLE}.flagstat.txt",
+    shell:
+        "samtools flagstat {input} > {output}"
+
+
+# ---------- Variant calling ----------
+rule haplotypecaller:
+    input:
+        bam=f"{OUT}/bam/{SAMPLE}.dedup.bam",
+        fai=rules.faidx.output,
+        dict=rules.seq_dict.output,
+    output:
+        f"{OUT}/vcf/{SAMPLE}.raw.vcf.gz",
+    log:
+        f"{OUT}/logs/haplotypecaller.log",
+    shell:
+        "gatk HaplotypeCaller -R {REF} -I {input.bam} -O {output} {INTERVALS} > {log} 2>&1"
+
+
+# GATK recommended hard filters, applied separately to SNPs and indels
+rule hard_filter:
+    input:
+        f"{OUT}/vcf/{SAMPLE}.raw.vcf.gz",
+    output:
+        f"{OUT}/vcf/{SAMPLE}.filtered.vcf.gz",
+    params:
+        snp=f"{OUT}/vcf/{SAMPLE}.snp",
+        indel=f"{OUT}/vcf/{SAMPLE}.indel",
+    log:
+        f"{OUT}/logs/hard_filter.log",
+    shell:
+        """
+        (
+        gatk SelectVariants -V {input} -select-type SNP -O {params.snp}.vcf.gz
+        gatk VariantFiltration -V {params.snp}.vcf.gz -O {params.snp}.filt.vcf.gz \
+          -filter "QD < 2.0" --filter-name QD2 \
+          -filter "QUAL < 30.0" --filter-name QUAL30 \
+          -filter "SOR > 3.0" --filter-name SOR3 \
+          -filter "FS > 60.0" --filter-name FS60 \
+          -filter "MQ < 40.0" --filter-name MQ40 \
+          -filter "MQRankSum < -12.5" --filter-name MQRankSum-12.5 \
+          -filter "ReadPosRankSum < -8.0" --filter-name ReadPosRankSum-8
+
+        gatk SelectVariants -V {input} -select-type INDEL -select-type MIXED -O {params.indel}.vcf.gz
+        gatk VariantFiltration -V {params.indel}.vcf.gz -O {params.indel}.filt.vcf.gz \
+          -filter "QD < 2.0" --filter-name QD2 \
+          -filter "QUAL < 30.0" --filter-name QUAL30 \
+          -filter "FS > 200.0" --filter-name FS200 \
+          -filter "ReadPosRankSum < -20.0" --filter-name ReadPosRankSum-20
+
+        gatk MergeVcfs -I {params.snp}.filt.vcf.gz -I {params.indel}.filt.vcf.gz -O {output}
+        rm -f {params.snp}.* {params.indel}.*
+        ) > {log} 2>&1
+        """
+
+
+rule pass_only:
+    input:
+        f"{OUT}/vcf/{SAMPLE}.filtered.vcf.gz",
+    output:
+        f"{OUT}/vcf/{SAMPLE}.pass.vcf.gz",
+    shell:
+        """
+        bcftools view -f PASS -Oz -o {output} {input}
+        bcftools index -t {output}
+        """
+
+
+# ---------- Gene regions + ClinVar ----------
+rule gene_region:
+    input:
+        f"{OUT}/vcf/{SAMPLE}.pass.vcf.gz",
+    output:
+        f"{OUT}/genes/{{gene}}_variants.vcf.gz",
+    params:
+        region=lambda wc: config["regions"][wc.gene],
+    shell:
+        """
+        bcftools view -r {params.region} -Oz -o {output} {input}
+        bcftools index -t {output}
+        """
+
+
+rule clinvar_annotate:
+    input:
+        vcf=f"{OUT}/genes/{{gene}}_variants.vcf.gz",
+        clinvar=config["clinvar"],
+    output:
+        f"{OUT}/clinvar/{{gene}}_annotated.vcf.gz",
+    shell:
+        """
+        bcftools annotate -a {input.clinvar} \
+          -c INFO/CLNSIG,INFO/CLNDN,INFO/CLNREVSTAT \
+          -Oz -o {output} {input.vcf}
+        bcftools index -t {output}
+        """
+
+
+# ---------- Optional: benchmark against GIAB truth set ----------
+rule benchmark:
+    input:
+        query=f"{OUT}/vcf/{SAMPLE}.pass.vcf.gz",
+        truth=config["giab"]["truth_vcf"],
+        bed=config["giab"]["truth_bed"],
+    output:
+        f"{OUT}/benchmark/happy.summary.csv",
+    params:
+        prefix=f"{OUT}/benchmark/happy",
+        target=f"-T {CAPTURE}" if CAPTURE else "",
+    conda:
+        "../envs/happy.yml"
+    threads: THREADS
+    log:
+        f"{OUT}/logs/happy.log",
+    shell:
+        """
+        hap.py {input.truth} {input.query} -f {input.bed} {params.target} \
+          -r {REF} -o {params.prefix} --threads {threads} > {log} 2>&1
+        """

@@ -59,13 +59,42 @@ These values are in the expected high-quality range for exome data.
 
 All *BRCA1/BRCA2* variants being benign matches the known profile of NA12878, which carries no known pathogenic *BRCA1/2* mutation. This agreement acts as an independent check that the pipeline works. Several *EGFR* variants carry the "EGFR-related lung cancer" disease label but are still classified as benign, i.e. common population variants that have been studied in a lung cancer context.
 
+## How to Reproduce
+
+The analysis was first run interactively. The full pipeline is now collected in a Snakemake workflow (`workflow/Snakefile`), with all paths and settings in `config/config.yaml`.
+
+```bash
+# 1. Create the environment
+conda env create -f envs/environment.yml
+conda activate varyant-na12878
+
+# 2. Download the FASTQ files, GRCh38 reference and ClinVar VCF into data/ and ref/
+#    (paths are set in config/config.yaml)
+
+# 3. Run the pipeline
+snakemake --cores 8
+
+# 4. Optional: benchmark against the GIAB HG001 truth set with hap.py
+snakemake benchmark --cores 8 --use-conda
+```
+
+Workflow outputs are written to `results/workflow/`. Compared with the original interactive run, the workflow adds read groups, GATK's recommended hard filters (separately for SNPs and indels) and optional restriction to an exome capture BED, so variant counts will differ from the numbers reported above.
+
+### Pipeline Validation
+
+A synthetic test set with 30 known variants (24 SNPs, 6 indels) is included in `test/` and can be regenerated with `test/make_test_data.py` (seed 20261208). Run `snakemake benchmark --use-conda --configfile config/test.yaml` to compute precision and recall with hap.py. This is not a benchmark on real NA12878 data.
+
 ## Repository Structure
 
 ```
 varyant-analizi-na12878/
+├── config/    # config.yaml: input paths, gene regions, threads
+├── envs/      # conda environments (pipeline, hap.py)
+├── test/      # synthetic test data (reference, reads, truth/ClinVar VCFs)
+├── workflow/  # Snakefile: the full pipeline
 ├── data/      # download logs (FASTQ files not included: too large)
 ├── ref/       # BWA index log (reference genome and ClinVar not included)
-└── results/   # FastQC reports, gene-level and ClinVar-annotated VCFs, BAM index, logs
+└── results/   # FastQC reports, gene-level and ClinVar-annotated VCFs, logs
 ```
 
 ## Limitations and Next Steps
